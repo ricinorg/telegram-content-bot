@@ -37,6 +37,7 @@ db = Database(settings.database_path)
 ai = AIService(
     key=settings.deepseek_api_key,
     text_model=settings.deepseek_model,
+    base_url=settings.deepseek_base_url,
 )
 
 
