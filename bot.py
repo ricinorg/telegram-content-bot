@@ -34,10 +34,11 @@ settings = load_settings()
 
 db = Database(settings.database_path)
 
+
 ai = AIService(
-    key=settings.deepseek_api_key,
-    text_model=settings.deepseek_model,
-    base_url=settings.deepseek_base_url,
+    key=settings.ai_api_key,
+    text_model=settings.ai_model,
+    base_url=settings.ai_base_url,
 )
 
 
