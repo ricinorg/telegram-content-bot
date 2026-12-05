@@ -953,10 +953,9 @@ def main():
     )
 
     logger.info(
-    "DeepSeek model: %s",
-    settings.deepseek_model,
+    "AI model: %s",
+    ai.text_model,
 )
-
 
     logger.info(
         "Approval required: %s",
