@@ -11,13 +11,114 @@ class AIServiceError(RuntimeError):
     """خطای مربوط به سرویس هوش مصنوعی."""
 
 
-class AIService:
+
     def __init__(
         self,
         key: str,
-        text_model: str,
-        base_url: str = "https://cleanapis.com/v1",
+        text_model: str = "",
+        base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai",
     ):
+        if not key or not key.strip():
+            raise AIServiceError("AI_API_KEY تنظیم نشده است.")
+
+        if not base_url or not base_url.strip():
+            raise AIServiceError("AI_BASE_URL تنظیم نشده است.")
+
+        self.key = key.strip()
+        self.base_url = base_url.strip().rstrip("/")
+
+        try:
+            self.client = OpenAI(
+                api_key=self.key,
+                base_url=self.base_url,
+                timeout=60.0,
+                max_retries=0,
+            )
+        except Exception as exc:
+            raise AIServiceError(
+                f"ساخت کلاینت AI ناموفق بود: {exc}"
+            ) from exc
+
+        # اگر مدل مشخص نشده باشد، مدل را از API شناسایی کن.
+        self.text_model = (
+            text_model.strip()
+            if text_model and text_model.strip()
+            else self._discover_model()
+        )
+
+        logger.info(
+            "AI initialized | model=%s | base_url=%s",
+            self.text_model,
+            self.base_url,
+        )
+
+    def _discover_model(self) -> str:
+        """شناسایی خودکار یک مدل متنی از فهرست مدل‌های API."""
+
+        try:
+            response = self.client.models.list()
+
+            model_ids = [
+                str(model.id)
+                for model in response.data
+                if getattr(model, "id", None)
+            ]
+
+            # فقط مدل‌های Gemini را در حالت اتصال مستقیم انتخاب کن.
+            if "generativelanguage.googleapis.com" in self.base_url:
+                model_ids = [
+                    model for model in model_ids
+                    if "gemini" in model.lower()
+                ]
+
+            # حذف مدل‌های غیرمتنی شناخته‌شده
+            excluded = (
+                "embedding",
+                "embed",
+                "image",
+                "tts",
+                "speech",
+                "audio",
+            )
+
+            model_ids = [
+                model for model in model_ids
+                if not any(x in model.lower() for x in excluded)
+            ]
+
+            if not model_ids:
+                raise RuntimeError(
+                    "هیچ مدل متنی قابل استفاده‌ای پیدا نشد."
+                )
+
+            # اولویت با مدل‌های Flash برای تولید محتوای سریع‌تر
+            flash_models = [
+                model for model in model_ids
+                if "flash" in model.lower()
+            ]
+
+            selected = (
+                flash_models[0]
+                if flash_models
+                else model_ids[0]
+            )
+
+            logger.info(
+                "Automatically detected AI model: %s",
+                selected,
+            )
+
+            return selected
+
+        except Exception as exc:
+            raise AIServiceError(
+                "شناسایی خودکار مدل ناموفق بود. "
+                "ممکن است API شما از فهرست مدل‌ها پشتیبانی نکند. "
+                "در این حالت متغیر AI_MODEL را در Render "
+                "با شناسه دقیق مدل تنظیم کنید. "
+                f"جزئیات: {exc}"
+            ) from exc
+            
         if not key or not key.strip():
             raise AIServiceError(
                 "DEEPSEEK_API_KEY تنظیم نشده است."
