@@ -226,8 +226,8 @@ class AIServiceError(RuntimeError):
                 except Exception:
                     pass
 
-                logger.warning(
-                    "DeepSeek returned empty text | finish_reason=%s",
+                logger.info(
+    "AI request | base_url=%s | model=%s | attempt=%s/%s",
                     finish_reason,
                 )
                 last_error = RuntimeError(
