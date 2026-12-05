@@ -263,7 +263,7 @@ async def status_command(
         await update.message.reply_text(
             "📊 وضعیت سیستم\n\n"
             f"🤖 Gemini: {connection}\n"
-            f"🧠 مدل: {settings.gemini_model}\n\n"
+            f"🧠 مدل فعال: {ai.text_model}\n\n"
             f"📢 پست‌های منتشرشده: {posts}\n"
             f"📝 پیش‌نویس‌ها: {drafts}\n"
             f"⏳ موضوعات در صف: {pending}\n"
