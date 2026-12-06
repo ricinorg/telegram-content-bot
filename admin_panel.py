@@ -113,7 +113,7 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🧹 تاریخچه گفت‌وگو پاک شد. پیام بعدی را بفرست.",
             reply_markup=InlineKeyboardMarkup([[_btn("🔙 پنل اصلی", "admin_home")]]),
         )
-        elif data == "admin_home":
+    elif data == "admin_home":
         context.user_data.pop("ai_chat_mode", None)
         context.user_data.pop("admin_action", None)
         context.user_data.pop("pending_ai_key", None)
@@ -123,7 +123,7 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🎛 پنل مدیریت Nova\n\nیک بخش را انتخاب کنید:",
             reply_markup=menu()
         )
-        elif data == "admin_dashboard":
+    elif data == "admin_dashboard":
         try:
             published, pending, used, processing, drafts = db.stats()
             auto = db.get_automation()
@@ -138,7 +138,7 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as exc:
             text = f"❌ دریافت داشبورد ناموفق بود: {exc}"
         await query.edit_message_text(text, reply_markup=back_menu())
-        elif data == "admin_ai":
+    elif data == "admin_ai":
         text = (
             "🤖 تنظیمات هوش مصنوعی\n\n"
             f"مدل فعال: {ai.text_model or 'تنظیم نشده'}\n"
