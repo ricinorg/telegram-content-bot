@@ -365,16 +365,17 @@ async def admin_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE)
             chunks = _format_chat_answer(answer)
             for chunk in chunks:
                 await update.effective_message.reply_text(chunk, parse_mode="HTML")
+        
         except Exception as exc:
             logger.exception("Direct AI chat failed")
             await update.effective_message.reply_text(
                 "❌ دریافت پاسخ از هوش مصنوعی ناموفق بود.\n" + html.escape(str(exc)[:900]),
                 parse_mode="HTML",
             )
-        
-           return
 
-                action = context.user_data.get("admin_action")
+        return
+
+    action = context.user_data.get("admin_action")
 
     if action in (
         "ai_set_key",
