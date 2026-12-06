@@ -597,7 +597,8 @@ async def cancel_command(
 
     context.user_data.pop("editing_post_id", None)
     context.user_data.pop("admin_action", None)
-
+    context.user_data.pop("pending_ai_key", None)
+    context.user_data.pop("pending_ai_base_url", None)
     await update.message.reply_text(
         "✅ عملیات فعلی لغو شد."
     )
