@@ -856,7 +856,7 @@ def build_application():
     register_admin_handlers(application)
 
     # Register admin panel callbacks before the generic post callback handler.
-    register_admin_handlers(application)
+    
 
     application.add_handler(
         CommandHandler(
