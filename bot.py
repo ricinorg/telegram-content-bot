@@ -36,9 +36,9 @@ db = Database(settings.database_path)
 
 
 ai = AIService(
-    key=settings.ai_api_key,
-    text_model=settings.ai_model,
-    base_url=settings.ai_base_url,
+    key=db.get_setting("ai_api_key", settings.ai_api_key),
+    text_model=db.get_setting("ai_model", settings.ai_model),
+    base_url=db.get_setting("ai_base_url", settings.ai_base_url),
 )
 
 
