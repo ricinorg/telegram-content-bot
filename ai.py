@@ -63,10 +63,17 @@ class AIService:
         self.base_url = base_url
         self.client = client
 
-        if text_model:
+                if text_model:
             self.text_model = text_model
         elif key:
-            self.text_model = self._discover_model()
+            try:
+                self.text_model = self._discover_model()
+            except AIServiceError as exc:
+                self.text_model = ""
+                logger.warning(
+                    "Automatic model detection failed: %s",
+                    exc,
+                )
         else:
             self.text_model = ""
 
