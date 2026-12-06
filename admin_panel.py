@@ -28,6 +28,7 @@ def menu():
         [_btn("🔄 تولید دستی پست", "admin_manual_post")],
         [_btn("💬 گفت‌وگوی مستقیم با هوش مصنوعی", "admin_chat")],
         [_btn("🛑 توقف/فعال‌سازی اتوماسیون", "admin_toggle_auto")],
+        [_btn("⚙️ تنظیم سرویس هوش مصنوعی", "admin_provider_config")],
     ])
 
 
@@ -76,7 +77,20 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db = context.application.bot_data["db"]
     ai = context.application.bot_data["ai"]
     data = query.data or ""
+    if data == "admin_provider_config":
+        context.user_data.pop("ai_chat_mode", None)
+        context.user_data["admin_action"] = "ai_set_key"
+        context.user_data.pop("pending_ai_key", None)
 
+        await query.edit_message_text(
+            "⚙️ تنظیم سرویس هوش مصنوعی\n\n"
+            "مرحله ۱ از ۳\n\n"
+            "کلید API سرویس جدید را ارسال کن.\n\n"
+            "کلید در پیام بعدی دریافت و پیام آن حذف می‌شود.\n"
+            "برای لغو از /cancel استفاده کن.",
+            reply_markup=back_menu(),
+        )
+        return
     if data == "admin_chat":
         context.user_data["ai_chat_mode"] = True
         context.user_data.pop("admin_action", None)
@@ -108,7 +122,7 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             published, pending, used, processing, drafts = db.stats()
             auto = db.get_automation()
             text = ("📊 داشبورد ربات\n\n"
-                    f"🤖 مدل: {settings.deepseek_model}\n"
+                    f"🤖 مدل: {ai.text_model or 'تنظیم نشده'}\n"
                     f"📢 پست‌های منتشرشده: {published}\n"
                     f"📝 پیش‌نویس‌ها: {drafts}\n"
                     f"⏳ موضوعات منتظر: {pending}\n"
@@ -118,18 +132,28 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as exc:
             text = f"❌ دریافت داشبورد ناموفق بود: {exc}"
         await query.edit_message_text(text, reply_markup=back_menu())
-    elif data == "admin_ai":
-        text = ("🤖 تنظیمات هوش مصنوعی\n\n"
-                f"ارائه‌دهنده: DeepSeek-compatible API\nمدل: {settings.deepseek_model}\n"
-                f"Base URL: {settings.deepseek_base_url}\n"
-                f"سبک محتوا: {db.get_setting('content_style', 'حرفه‌ای و صمیمی')}\n"
-                f"طول محتوا: {db.get_setting('content_length', 'متوسط')}\n\n"
-                "کلید API در پنل نمایش داده نمی‌شود.")
+        elif data == "admin_ai":
+        text = (
+            "🤖 تنظیمات هوش مصنوعی\n\n"
+            f"مدل فعال: {ai.text_model or 'تنظیم نشده'}\n"
+            f"Base URL: {ai.base_url}\n"
+            f"سبک محتوا: {db.get_setting('content_style', 'حرفه‌ای و صمیمی')}\n"
+            f"طول محتوا: {db.get_setting('content_length', 'متوسط')}\n\n"
+            "کلید API نمایش داده نمی‌شود."
+        )
+
         kb = InlineKeyboardMarkup([
-            [_btn("✍️ تغییر سبک محتوا", "admin_set_style"), _btn("📏 طول پست", "admin_set_length")],
-            [_btn("🧪 تست اتصال", "admin_test")], [_btn("🔙 پنل اصلی", "admin_home")],
+            [_btn("⚙️ تغییر سرویس و API", "admin_provider_config")],
+            [_btn("✍️ تغییر سبک محتوا", "admin_set_style"),
+             _btn("📏 طول پست", "admin_set_length")],
+            [_btn("🧪 تست اتصال", "admin_test")],
+            [_btn("🔙 پنل اصلی", "admin_home")],
         ])
-        await query.edit_message_text(text, reply_markup=kb)
+
+        await query.edit_message_text(
+            text,
+            reply_markup=kb,
+        )
     elif data == "admin_schedule":
         await query.edit_message_text(_automation_text(db), reply_markup=_schedule_keyboard())
     elif data == "admin_images":
@@ -208,7 +232,11 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text("🧪 در حال تست اتصال به API...")
         try:
             result = await __import__('asyncio').to_thread(ai.test_connection)
-            text = f"✅ اتصال موفق بود.\nمدل: {settings.deepseek_model}\nپاسخ: {result[:300]}"
+            text = (
+    f"✅ اتصال موفق بود.\n"
+    f"مدل: {ai.text_model}\n"
+    f"پاسخ: {result[:300]}"
+            )
         except Exception as exc:
             text = f"❌ تست اتصال ناموفق بود.\nمدل: {settings.deepseek_model}\nخطا: {str(exc)[:1200]}"
         await query.edit_message_text(text, reply_markup=back_menu())
