@@ -113,11 +113,17 @@ async def callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "🧹 تاریخچه گفت‌وگو پاک شد. پیام بعدی را بفرست.",
             reply_markup=InlineKeyboardMarkup([[_btn("🔙 پنل اصلی", "admin_home")]]),
         )
-    elif data == "admin_home":
+        elif data == "admin_home":
         context.user_data.pop("ai_chat_mode", None)
         context.user_data.pop("admin_action", None)
-        await query.edit_message_text("🎛 پنل مدیریت Nova\n\nیک بخش را انتخاب کنید:", reply_markup=menu())
-    elif data == "admin_dashboard":
+        context.user_data.pop("pending_ai_key", None)
+        context.user_data.pop("pending_ai_base_url", None)
+
+        await query.edit_message_text(
+            "🎛 پنل مدیریت Nova\n\nیک بخش را انتخاب کنید:",
+            reply_markup=menu()
+        )
+        elif data == "admin_dashboard":
         try:
             published, pending, used, processing, drafts = db.stats()
             auto = db.get_automation()
@@ -367,7 +373,128 @@ async def admin_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
         return
 
-    action = context.user_data.get("admin_action")
+        action = context.user_data.get("admin_action")
+
+    if action in (
+        "ai_set_key",
+        "ai_set_base_url",
+        "ai_set_model",
+    ):
+        value = incoming.strip()
+
+        try:
+            # مرحله اول: دریافت کلید
+            if action == "ai_set_key":
+                if len(value) < 10:
+                    await update.effective_message.reply_text(
+                        "❌ کلید API معتبر به نظر نمی‌رسد. دوباره ارسال کن."
+                    )
+                    return
+
+                context.user_data["pending_ai_key"] = value
+
+                # حذف پیام حاوی کلید از چت
+                try:
+                    await update.effective_message.delete()
+                except Exception:
+                    logger.warning(
+                        "Could not delete the API key message."
+                    )
+
+                context.user_data["admin_action"] = "ai_set_base_url"
+
+                await update.effective_chat.send_message(
+                    "✅ کلید دریافت شد.\n\n"
+                    "مرحله ۲ از ۳\n\n"
+                    "آدرس Base URL سرویس را ارسال کن.\n\n"
+                    "مثال Gemini:\n"
+                    "https://generativelanguage.googleapis.com/v1beta/openai\n\n"
+                    "آدرس باید متعلق به ارائه‌دهنده مورد اعتماد تو باشد."
+                )
+                return
+
+            # مرحله دوم: دریافت آدرس
+            if action == "ai_set_base_url":
+                if not value.startswith(("https://", "http://")):
+                    await update.effective_message.reply_text(
+                        "❌ آدرس باید با https:// یا http:// شروع شود."
+                    )
+                    return
+
+                context.user_data["pending_ai_base_url"] = value.rstrip("/")
+                context.user_data["admin_action"] = "ai_set_model"
+
+                await update.effective_message.reply_text(
+                    "✅ آدرس دریافت شد.\n\n"
+                    "مرحله ۳ از ۳\n\n"
+                    "شناسه مدل را ارسال کن.\n\n"
+                    "اگر API از فهرست مدل‌ها پشتیبانی کند، "
+                    "می‌توانی کلمه auto را بفرستی تا تشخیص خودکار امتحان شود.\n\n"
+                    "برای Gemini نیز می‌توانی شناسه مدل دقیق را وارد کنی."
+                )
+                return
+
+            # مرحله سوم: دریافت مدل و تست اتصال
+            if action == "ai_set_model":
+                api_key = context.user_data.get("pending_ai_key", "")
+                base_url = context.user_data.get("pending_ai_base_url", "")
+
+                model = "" if value.lower() in ("auto", "خودکار", "-") else value
+
+                await update.effective_message.reply_text(
+                    "⏳ در حال بررسی تنظیمات و تست اتصال..."
+                )
+
+                from ai import AIService
+
+                candidate = AIService(
+                    key=api_key,
+                    text_model=model,
+                    base_url=base_url,
+                )
+
+                if not candidate.text_model:
+                    await update.effective_message.reply_text(
+                        "❌ تشخیص خودکار مدل موفق نبود.\n\n"
+                        "لطفاً شناسه دقیق مدل را ارسال کن.\n"
+                        "مثلاً شناسه مدلی که ارائه‌دهنده API اعلام کرده است."
+                    )
+                    return
+
+                await asyncio.to_thread(candidate.test_connection)
+
+                # ذخیره تنظیمات فقط پس از تست موفق
+                db.set_setting("ai_api_key", api_key)
+                db.set_setting("ai_base_url", base_url)
+                db.set_setting("ai_model", candidate.text_model)
+
+                # به‌روزرسانی همان شیء AI که bot.py از آن استفاده می‌کند
+                ai.__dict__.update(candidate.__dict__)
+
+                context.user_data.pop("pending_ai_key", None)
+                context.user_data.pop("pending_ai_base_url", None)
+                context.user_data.pop("admin_action", None)
+
+                await update.effective_message.reply_text(
+                    "✅ سرویس هوش مصنوعی با موفقیت تغییر کرد.\n\n"
+                    f"مدل فعال: {ai.text_model}\n"
+                    f"Base URL: {ai.base_url}\n\n"
+                    "تنظیمات ذخیره شد و از همین لحظه قابل استفاده است.",
+                    reply_markup=menu(),
+                )
+                return
+
+        except Exception as exc:
+            logger.exception("AI provider configuration failed")
+
+            await update.effective_message.reply_text(
+                "❌ تنظیم سرویس یا تست اتصال ناموفق بود.\n\n"
+                f"{str(exc)[:1200]}\n\n"
+                "برای تلاش دوباره، مدل یا اطلاعات سرویس را اصلاح کن؛ "
+                "یا با /cancel عملیات را لغو کن."
+            )
+            return
+
     if not action:
         return
     value = incoming
