@@ -262,7 +262,7 @@ async def status_command(
 
         await update.message.reply_text(
             "📊 وضعیت سیستم\n\n"
-            f"🤖 Gemini: {connection}\n"
+            f"🤖 هوش مصنوعی: {connection}\n"
             f"🧠 مدل فعال: {ai.text_model}\n\n"
             f"📢 پست‌های منتشرشده: {posts}\n"
             f"📝 پیش‌نویس‌ها: {drafts}\n"
@@ -596,9 +596,8 @@ async def cancel_command(
         return
 
     context.user_data.pop("editing_post_id", None)
-    context.user_data.pop("admin_action", None)
     context.user_data.pop("pending_ai_key", None)
-    context.user_data.pop("pending_ai_base_url", None)
+context.user_data.pop("pending_ai_base_url", None)
     await update.message.reply_text(
         "✅ عملیات فعلی لغو شد."
     )
