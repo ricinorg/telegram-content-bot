@@ -371,15 +371,17 @@ async def admin_text_message(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 "❌ دریافت پاسخ از هوش مصنوعی ناموفق بود.\n" + html.escape(str(exc)[:900]),
                 parse_mode="HTML",
             )
-        return
+        
+           return
 
-        action = context.user_data.get("admin_action")
+                action = context.user_data.get("admin_action")
 
     if action in (
         "ai_set_key",
         "ai_set_base_url",
         "ai_set_model",
     ):
+
         value = incoming.strip()
 
         try:
