@@ -59,11 +59,12 @@ class AIService:
                 f"ساخت کلاینت API ناموفق بود: {exc}"
             ) from exc
 
+        
         self.key = key
         self.base_url = base_url
         self.client = client
 
-                if text_model:
+        if text_model:
             self.text_model = text_model
         elif key:
             try:
@@ -76,6 +77,7 @@ class AIService:
                 )
         else:
             self.text_model = ""
+
 
         logger.info(
             "AI configured | base_url=%s | model=%s",
