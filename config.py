@@ -1,4 +1,3 @@
-
 import os
 from dataclasses import dataclass
 from typing import Set
@@ -75,29 +74,25 @@ class Settings:
 
 def load_settings() -> Settings:
     return Settings(
-        telegram_bot_token=_env_required(
-            "TELEGRAM_BOT_TOKEN"
-        ),
+        telegram_bot_token=_env_required("TELEGRAM_BOT_TOKEN"),
 
-        telegram_channel_id=_env_required(
-            "TELEGRAM_CHANNEL_ID"
-        ),
+        telegram_channel_id=_env_required("TELEGRAM_CHANNEL_ID"),
 
-        ai_api_key=_env_required(
+        ai_api_key=os.getenv(
             "AI_API_KEY",
-            "GEMINI_API_KEY",
-            "DEEPSEEK_API_KEY",
-        ),
-
-        ai_base_url=(
             os.getenv(
-                "AI_BASE_URL",
-                os.getenv(
-                    "GEMINI_BASE_URL",
-                    "https://generativelanguage.googleapis.com/v1beta/openai",
-                ),
-            ).strip().rstrip("/")
-        ),
+                "GEMINI_API_KEY",
+                os.getenv("DEEPSEEK_API_KEY", ""),
+            ),
+        ).strip(),
+
+        ai_base_url=os.getenv(
+            "AI_BASE_URL",
+            os.getenv(
+                "GEMINI_BASE_URL",
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+            ),
+        ).strip().rstrip("/"),
 
         ai_model=os.getenv(
             "AI_MODEL",
@@ -135,4 +130,3 @@ def load_settings() -> Settings:
             False,
         ),
     )
-    
