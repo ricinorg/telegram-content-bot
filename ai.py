@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 
 from openai import OpenAI
@@ -15,7 +16,7 @@ class AIService:
         self,
         key: str = "",
         text_model: str = "",
-        base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai",
+        base_url: str = "https://integrate.api.nvidia.com/v1",
     ):
         self.key = ""
         self.text_model = ""
@@ -36,9 +37,16 @@ class AIService:
     ):
         """تغییر سرویس و مدل بدون ساخت مجدد ربات."""
 
-        key = (key or "").strip()
-        base_url = (base_url or "").strip().rstrip("/")
-        text_model = (text_model or "").strip()
+        # اگر کلید از پنل ارسال نشده باشد، متغیر محیطی خوانده می‌شود.
+        key = (key or os.getenv("NVIDIA_API_KEY", "")).strip()
+        base_url = (base_url or "https://integrate.api.nvidia.com/v1").strip().rstrip("/")
+        text_model = (text_model or "z-ai/glm-5.3-flash").strip()
+
+        # OpenAI SDK خودش /chat/completions را به base_url اضافه می‌کند.
+        # بنابراین اگر در تنظیمات قدیمی این مسیر آمده باشد، حذفش می‌کنیم.
+        suffix = "/chat/completions"
+        while base_url.endswith(suffix):
+            base_url = base_url[:-len(suffix)].rstrip("/")
 
         if not base_url:
             raise AIServiceError("آدرس AI_BASE_URL خالی است.")
@@ -64,19 +72,9 @@ class AIService:
         self.base_url = base_url
         self.client = client
 
-        if text_model:
-            self.text_model = text_model
-        elif key:
-            try:
-                self.text_model = self._discover_model()
-            except AIServiceError as exc:
-                self.text_model = ""
-                logger.warning(
-                    "Automatic model detection failed: %s",
-                    exc,
-                )
-        else:
-            self.text_model = ""
+        # شناسه مدل NVIDIA به‌صورت پیش‌فرض تنظیم می‌شود؛ نیازی به
+        # فراخوانی endpoint فهرست مدل‌ها نیست.
+        self.text_model = text_model or "z-ai/glm-5.3-flash"
 
 
         logger.info(
@@ -456,3 +454,4 @@ class AIService:
             temperature=0.4,
             max_output_tokens=1500,
         )
+        
