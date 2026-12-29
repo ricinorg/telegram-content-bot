@@ -1,3 +1,4 @@
+
 import os
 from dataclasses import dataclass
 from typing import Set
@@ -15,6 +16,7 @@ def _csv_ints(value: str | None) -> Set[int]:
 
     for item in value.split(","):
         item = item.strip()
+
         if item:
             try:
                 result.add(int(item))
@@ -40,12 +42,15 @@ def _env_bool(name: str, default: bool = False) -> bool:
     if value in {"0", "false", "no", "off"}:
         return False
 
-    raise ValueError(f"Invalid boolean value for {name}: {value}")
+    raise ValueError(
+        f"Invalid boolean value for {name}: {value}"
+    )
 
 
 def _env_required(name: str, *aliases: str) -> str:
     for key in (name, *aliases):
         value = os.getenv(key, "").strip()
+
         if value:
             return value
 
@@ -74,36 +79,39 @@ class Settings:
 
 def load_settings() -> Settings:
     return Settings(
-        telegram_bot_token=_env_required("TELEGRAM_BOT_TOKEN"),
+        telegram_bot_token=_env_required(
+            "TELEGRAM_BOT_TOKEN"
+        ),
 
-        telegram_channel_id=_env_required("TELEGRAM_CHANNEL_ID"),
+        telegram_channel_id=_env_required(
+            "TELEGRAM_CHANNEL_ID"
+        ),
 
-        ai_api_key=os.getenv(
-            "AI_API_KEY",
-            os.getenv(
-                "GEMINI_API_KEY",
-                os.getenv("DEEPSEEK_API_KEY", ""),
-            ),
+        ai_api_key=(
+            os.getenv("NVIDIA_API_KEY", "")
+            or os.getenv("AI_API_KEY", "")
+            or os.getenv("GEMINI_API_KEY", "")
+            or os.getenv("DEEPSEEK_API_KEY", "")
         ).strip(),
 
         ai_base_url=os.getenv(
             "AI_BASE_URL",
-            os.getenv(
-                "GEMINI_BASE_URL",
-                "https://generativelanguage.googleapis.com/v1beta/openai",
-            ),
+            "https://integrate.api.nvidia.com/v1",
         ).strip().rstrip("/"),
 
         ai_model=os.getenv(
             "AI_MODEL",
-            os.getenv("GEMINI_MODEL", ""),
+            "z-ai/glm-5.3-flash",
         ).strip(),
 
         admin_user_ids=_csv_ints(
             os.getenv("ADMIN_USER_IDS", "")
         ),
 
-        timezone=os.getenv("TIMEZONE", "UTC").strip(),
+        timezone=os.getenv(
+            "TIMEZONE",
+            "UTC",
+        ).strip(),
 
         database_path=os.getenv(
             "DATABASE_PATH",
