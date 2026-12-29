@@ -1,10 +1,15 @@
+
+import json
 import logging
 import os
 import time
 
-from openai import OpenAI
+import requests
 
 logger = logging.getLogger("telegram-content-bot.ai")
+
+DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
+DEFAULT_MODEL = "z-ai/glm-5.3-flash"
 
 
 class AIServiceError(RuntimeError):
@@ -16,13 +21,11 @@ class AIService:
         self,
         key: str = "",
         text_model: str = "",
-        base_url: str = "https://integrate.api.nvidia.com/v1",
+        base_url: str = DEFAULT_BASE_URL,
     ):
         self.key = ""
         self.text_model = ""
         self.base_url = ""
-        self.client = None
-
         self.reconfigure(
             key=key,
             text_model=text_model,
@@ -35,155 +38,169 @@ class AIService:
         text_model: str = "",
         base_url: str = "",
     ):
-        """تغییر سرویس و مدل بدون ساخت مجدد ربات."""
+        key = (
+            key
+            or os.getenv("NVIDIA_API_KEY", "")
+            or os.getenv("AI_API_KEY", "")
+        ).strip()
 
-        # اگر کلید از پنل ارسال نشده باشد، متغیر محیطی خوانده می‌شود.
-        key = (key or os.getenv("NVIDIA_API_KEY", "")).strip()
-        base_url = (base_url or "https://integrate.api.nvidia.com/v1").strip().rstrip("/")
-        text_model = (text_model or "z-ai/glm-5.3-flash").strip()
+        base_url = (
+            base_url
+            or os.getenv("AI_BASE_URL", "")
+            or DEFAULT_BASE_URL
+        ).strip().rstrip("/")
 
-        # OpenAI SDK خودش /chat/completions را به base_url اضافه می‌کند.
-        # بنابراین اگر در تنظیمات قدیمی این مسیر آمده باشد، حذفش می‌کنیم.
-        suffix = "/chat/completions"
-        while base_url.endswith(suffix):
-            base_url = base_url[:-len(suffix)].rstrip("/")
+        while base_url.endswith("/chat/completions"):
+            base_url = base_url[:-len("/chat/completions")].rstrip("/")
 
-        if not base_url:
-            raise AIServiceError("آدرس AI_BASE_URL خالی است.")
+        text_model = (
+            text_model
+            or os.getenv("AI_MODEL", "")
+            or DEFAULT_MODEL
+        ).strip()
 
-        # اجازه می‌دهیم ربات بدون کلید هم بالا بیاید تا ادمین
-        # بتواند از داخل پنل کلید را تنظیم کند.
-        client_key = key or "not-configured"
+        if not base_url.startswith(("https://", "http://")):
+            raise AIServiceError("آدرس AI_BASE_URL معتبر نیست.")
 
-        try:
-            client = OpenAI(
-                api_key=client_key,
-                base_url=base_url,
-                timeout=60.0,
-                max_retries=0,
-            )
-        except Exception as exc:
-            raise AIServiceError(
-                f"ساخت کلاینت API ناموفق بود: {exc}"
-            ) from exc
+        if not text_model:
+            raise AIServiceError("شناسه مدل مشخص نشده است.")
 
-        
         self.key = key
         self.base_url = base_url
-        self.client = client
-
-        # شناسه مدل NVIDIA به‌صورت پیش‌فرض تنظیم می‌شود؛ نیازی به
-        # فراخوانی endpoint فهرست مدل‌ها نیست.
-        self.text_model = text_model or "z-ai/glm-5.3-flash"
-
+        self.text_model = text_model
 
         logger.info(
-            "AI configured | base_url=%s | model=%s",
+            "AI configured | base_url=%s | model=%s | key_configured=%s",
             self.base_url,
-            self.text_model or "not-selected",
+            self.text_model,
+            bool(self.key),
         )
 
-    def _discover_model(self) -> str:
-        """تلاش برای شناسایی خودکار مدل از endpoint مدل‌ها."""
+    @property
+    def endpoint(self):
+        return f"{self.base_url}/chat/completions"
 
+    def _headers(self):
         if not self.key:
-            raise AIServiceError("کلید API تنظیم نشده است.")
+            raise AIServiceError(
+                "کلید NVIDIA_API_KEY تنظیم نشده است."
+            )
+
+        return {
+            "Authorization": f"Bearer {self.key}",
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+        }
+
+    def _stream_request(
+        self,
+        messages,
+        temperature,
+        max_output_tokens,
+    ):
+        payload = {
+            "model": self.text_model,
+            "max_tokens": max_output_tokens,
+            "stream": True,
+            "temperature": temperature,
+            "top_p": 0.7,
+            "frequency_penalty": 0,
+            "presence_penalty": 0,
+            "seed": 42,
+            "messages": messages,
+        }
 
         try:
-            response = self.client.models.list()
+            with requests.post(
+                self.endpoint,
+                headers=self._headers(),
+                json=payload,
+                stream=True,
+                timeout=(15, 180),
+            ) as response:
 
-            model_ids = [
-                str(item.id)
-                for item in response.data
-                if getattr(item, "id", None)
-            ]
+                if not response.ok:
+                    raise AIServiceError(
+                        f"NVIDIA HTTP {response.status_code}: "
+                        f"{response.text[:3000]}"
+                    )
 
-            if "generativelanguage.googleapis.com" in self.base_url:
-                model_ids = [
-                    item for item in model_ids
-                    if "gemini" in item.lower()
-                ]
+                chunks = []
 
-            excluded = (
-                "embedding",
-                "embed",
-                "image",
-                "tts",
-                "speech",
-                "audio",
-            )
+                for raw_line in response.iter_lines():
+                    if not raw_line:
+                        continue
 
-            model_ids = [
-                item for item in model_ids
-                if not any(x in item.lower() for x in excluded)
-            ]
+                    if isinstance(raw_line, bytes):
+                        line = raw_line.decode(
+                            "utf-8",
+                            errors="replace",
+                        ).strip()
+                    else:
+                        line = str(raw_line).strip()
 
-            if not model_ids:
-                raise RuntimeError(
-                    "فهرست مدل متنی خالی است."
-                )
+                    if not line or line.startswith(":"):
+                        continue
 
-            flash = [
-                item for item in model_ids
-                if "flash" in item.lower()
-            ]
+                    if line.startswith("data:"):
+                        data = line[5:].strip()
+                    else:
+                        data = line
 
-            selected = flash[0] if flash else model_ids[0]
+                    if data == "[DONE]":
+                        break
 
-            logger.info(
-                "Automatically detected model: %s",
-                selected,
-            )
+                    try:
+                        event = json.loads(data)
+                    except json.JSONDecodeError:
+                        logger.warning(
+                            "Invalid JSON in NVIDIA stream."
+                        )
+                        continue
 
-            return selected
+                    if event.get("error"):
+                        raise AIServiceError(
+                            f"NVIDIA stream error: {event['error']}"
+                        )
 
-        except Exception as exc:
+                    choices = event.get("choices") or []
+
+                    if not choices:
+                        continue
+
+                    delta = choices[0].get("delta") or {}
+                    content = delta.get("content")
+
+                    if isinstance(content, str):
+                        chunks.append(content)
+
+                result = "".join(chunks).strip()
+
+                if not result:
+                    raise AIServiceError(
+                        "NVIDIA پاسخ متنی خالی برگرداند."
+                    )
+
+                return result
+
+        except AIServiceError:
+            raise
+
+        except requests.RequestException as exc:
             raise AIServiceError(
-                "تشخیص خودکار مدل ناموفق بود. "
-                "شناسه مدل را در پنل ادمین به‌صورت دستی وارد کن. "
-                f"جزئیات: {exc}"
+                f"ارتباط با NVIDIA ناموفق بود: {exc}"
             ) from exc
-
-    def _extract_text(self, response) -> str:
-        if response is None:
-            return ""
-
-        choices = getattr(response, "choices", None)
-        if not choices:
-            return ""
-
-        message = getattr(choices[0], "message", None)
-        content = getattr(message, "content", None)
-
-        if isinstance(content, str):
-            return content.strip()
-
-        if isinstance(content, list):
-            parts = []
-
-            for item in content:
-                if isinstance(item, dict):
-                    value = item.get("text")
-                else:
-                    value = getattr(item, "text", None)
-
-                if value:
-                    parts.append(str(value).strip())
-
-            return "\n".join(parts).strip()
-
-        return ""
 
     def _call(
         self,
-        prompt: str,
-        temperature: float = 0.8,
-        max_output_tokens: int = 2048,
-        retries: int = 3,
-    ) -> str:
+        prompt,
+        temperature=0.8,
+        max_output_tokens=2048,
+        retries=3,
+    ):
         if not self.key:
             raise AIServiceError(
-                "کلید API تنظیم نشده است. از پنل ادمین آن را وارد کن."
+                "کلید NVIDIA_API_KEY تنظیم نشده است."
             )
 
         if not self.text_model:
@@ -194,75 +211,72 @@ class AIService:
         if not prompt or not prompt.strip():
             raise AIServiceError("Prompt خالی است.")
 
-        last_error = None
+        messages = [
+            {
+                "role": "system",
+                "content": "You are a helpful assistant.",
+            },
+            {
+                "role": "user",
+                "content": prompt,
+            },
+        ]
+
         retries = max(1, retries)
+        last_error = None
 
         for attempt in range(1, retries + 1):
             try:
                 logger.info(
-                    "AI request | model=%s | attempt=%s/%s",
+                    "NVIDIA request | model=%s | attempt=%s/%s",
                     self.text_model,
                     attempt,
                     retries,
                 )
 
-                response = self.client.chat.completions.create(
-                    model=self.text_model,
-                    messages=[
-                        {
-                            "role": "user",
-                            "content": prompt,
-                        }
-                    ],
+                return self._stream_request(
+                    messages=messages,
                     temperature=temperature,
-                    max_tokens=max_output_tokens,
-                )
-
-                result = self._extract_text(response)
-
-                if result:
-                    return result
-
-                last_error = RuntimeError(
-                    "API پاسخ متنی خالی برگرداند."
+                    max_output_tokens=max_output_tokens,
                 )
 
             except Exception as exc:
                 last_error = exc
-                error_text = str(exc).lower()
 
                 logger.exception(
-                    "AI request failed | model=%s | attempt=%s/%s",
+                    "NVIDIA request failed | model=%s | attempt=%s/%s",
                     self.text_model,
                     attempt,
                     retries,
                 )
 
+                error_text = str(exc).lower()
+
                 retryable = any(
                     marker in error_text
                     for marker in (
-                        "429",
-                        "500",
-                        "502",
-                        "503",
-                        "504",
+                        "http 429",
+                        "http 500",
+                        "http 502",
+                        "http 503",
+                        "http 504",
                         "timeout",
                         "timed out",
                         "connection",
-                        "rate limit",
+                        "temporarily unavailable",
                     )
                 )
 
                 if not retryable:
                     break
 
-            if attempt < retries:
-                time.sleep(2 ** (attempt - 1))
+                if attempt < retries:
+                    time.sleep(2 ** (attempt - 1))
 
         raise AIServiceError(
-            "درخواست به سرویس هوش مصنوعی ناموفق بود. "
+            "درخواست NVIDIA ناموفق بود. "
             f"مدل: {self.text_model} | "
-            f"آدرس: {self.base_url} | "
+            f"آدرس: {self.endpoint} | "
             f"جزئیات: {last_error}"
         ) from last_error
 
@@ -271,7 +285,7 @@ class AIService:
             "Reply with exactly one short word: OK",
             temperature=0,
             max_output_tokens=20,
-            retries=2,
+            retries=1,
         )
 
         if not result:
@@ -281,10 +295,10 @@ class AIService:
 
     def generate_text(
         self,
-        topic: str,
-        previous_text: str | None = None,
-        research: str | None = None,
-        style_instruction: str | None = None,
+        topic,
+        previous_text=None,
+        research=None,
+        style_instruction=None,
     ):
         if not topic or not topic.strip():
             raise AIServiceError("موضوع محتوا خالی است.")
@@ -297,10 +311,16 @@ class AIService:
         ]
 
         if style_instruction:
-            parts.extend(["", f"دستور سبک:\n{style_instruction.strip()}"])
+            parts.extend([
+                "",
+                f"دستور سبک:\n{style_instruction.strip()}",
+            ])
 
         if research:
-            parts.extend(["", f"اطلاعات تحقیقاتی:\n{research.strip()}"])
+            parts.extend([
+                "",
+                f"اطلاعات تحقیقاتی:\n{research.strip()}",
+            ])
 
         if previous_text:
             parts.extend([
@@ -329,10 +349,10 @@ class AIService:
 
     def regenerate(
         self,
-        topic: str,
-        old_text: str,
-        instruction: str | None = None,
-        previous_text: str | None = None,
+        topic,
+        old_text,
+        instruction=None,
+        previous_text=None,
     ):
         if not old_text:
             raise AIServiceError("متن قبلی وجود ندارد.")
@@ -346,10 +366,16 @@ class AIService:
         ]
 
         if instruction:
-            parts.extend(["", f"دستور کاربر:\n{instruction}"])
+            parts.extend([
+                "",
+                f"دستور کاربر:\n{instruction}",
+            ])
 
         if previous_text:
-            parts.extend(["", f"پست قبلی:\n{previous_text}"])
+            parts.extend([
+                "",
+                f"پست قبلی:\n{previous_text}",
+            ])
 
         parts.append("\nفقط نسخه نهایی را خروجی بده.")
 
@@ -359,12 +385,7 @@ class AIService:
             max_output_tokens=2048,
         )
 
-    def edit_text(
-        self,
-        topic: str,
-        old_text: str,
-        instruction: str,
-    ):
+    def edit_text(self, topic, old_text, instruction):
         if not old_text:
             raise AIServiceError("متن فعلی وجود ندارد.")
 
@@ -386,12 +407,7 @@ class AIService:
             max_output_tokens=2048,
         )
 
-    def extract_topics(
-        self,
-        topic: str,
-        text: str,
-        count: int = 6,
-    ):
+    def extract_topics(self, topic, text, count=6):
         if not text:
             return []
 
@@ -413,15 +429,19 @@ class AIService:
         topics = []
 
         for line in result.splitlines():
-            cleaned = line.strip().lstrip("-•*0123456789. )(").strip()
+            cleaned = line.strip().lstrip(
+                "-•*0123456789. )("
+            ).strip()
+
             if cleaned and cleaned not in topics:
                 topics.append(cleaned)
 
         return topics[:count]
 
-    def create_image_prompt(self, topic: str, text: str):
+    def create_image_prompt(self, topic, text):
         prompt = (
-            "برای تولید تصویر حرفه‌ای مرتبط با متن زیر یک prompt انگلیسی بنویس.\n\n"
+            "برای تولید تصویر حرفه‌ای مرتبط با متن زیر "
+            "یک prompt انگلیسی بنویس.\n\n"
             f"موضوع:\n{topic}\n\n"
             f"محتوا:\n{text}\n\n"
             "تصویر مدرن، حرفه‌ای و مینیمال باشد. "
@@ -434,11 +454,7 @@ class AIService:
             max_output_tokens=500,
         )
 
-    def research_summary(
-        self,
-        topic: str,
-        sources: list[str] | None = None,
-    ):
+    def research_summary(self, topic, sources=None):
         source_text = "\n\n".join(sources) if sources else ""
 
         prompt = (
@@ -454,4 +470,3 @@ class AIService:
             temperature=0.4,
             max_output_tokens=1500,
         )
-        
